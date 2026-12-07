@@ -52,3 +52,15 @@ fn joined_parts_keep_their_own_materials() {
     let names: Vec<_> = s.get_part("c").unwrap().materials.iter().map(|m| m.name.clone()).collect();
     assert!(names.contains(&"red".to_string()) && names.contains(&"blue".to_string()), "{names:?}");
 }
+
+#[test]
+fn every_recipe_builds_watertight_in_strict_mode() {
+    let idx = forma_lang::spec_topic("recipes").unwrap();
+    for (name, _, script) in forma_lang::recipes::RECIPES {
+        assert!(idx.contains(name), "index missing {name}");
+        assert_eq!(forma_lang::spec_topic(&format!("recipe:{name}")).unwrap(), *script);
+        let (_, text) = std::panic::catch_unwind(|| run(true, script)).unwrap_or_else(|_| panic!("recipe {name} failed"));
+        assert!(!text.contains("WT=BAD"), "{name}: {text}");
+    }
+    assert!(forma_lang::spec_topic("recipe:nope").is_err());
+}
