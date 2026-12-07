@@ -37,7 +37,7 @@ fn export_with_blend_bridge(scene: &Scene, out: &PathBuf) -> Result<(), String> 
         let tmp_glb = out.with_extension("tmp_forma.glb");
         scene.export(&tmp_glb, None).map_err(|e| e.to_string())?;
         let blender = std::env::var("BLENDER_BIN")
-            .unwrap_or_else(|_| "/Applications/Blender.app/Contents/MacOS/Blender".into());
+            .unwrap_or_else(|_| "blender".into());
         let py = format!(
             "import bpy; bpy.ops.wm.read_factory_settings(use_empty=True); \
              bpy.ops.import_scene.gltf(filepath={:?}); \
@@ -48,7 +48,16 @@ fn export_with_blend_bridge(scene: &Scene, out: &PathBuf) -> Result<(), String> 
         let status = Command::new(&blender)
             .args(["--background", "--factory-startup", "--python-expr", &py])
             .output()
-            .map_err(|e| format!("failed to invoke blender bridge ({blender}): {e}"))?;
+            .map_err(|e| {
+                // No Blender here: still hand the agent something Blender can open.
+                let script = out.with_extension("blend.py");
+                let wrote = scene.export(&script, None).is_ok();
+                let _ = std::fs::remove_file(&tmp_glb);
+                format!(
+                    "blender not found ({blender}: {e}); {}",
+                    if wrote { format!("wrote {} instead: run `blender -b -P` on it to get the .blend", script.display()) } else { "also failed to write the .py fallback".into() }
+                )
+            })?;
         let _ = std::fs::remove_file(&tmp_glb);
         if !status.status.success() {
             return Err(format!(
