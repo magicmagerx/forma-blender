@@ -321,6 +321,9 @@ pub fn read_glb_bytes(bytes: &[u8]) -> Result<PolyMesh, String> {
             if let Some(ch) = nodes[ni].get("children").and_then(|v| v.as_array()) {
                 for c in ch {
                     if let Some(ci) = c.as_u64() {
+                        if stack.len() >= MAX_NODE_VISITS {
+                            return Err(format!("GLB node graph exceeds {MAX_NODE_VISITS} pending nodes"));
+                        }
                         stack.push((ci as usize, world, depth + 1));
                     }
                 }
@@ -540,6 +543,14 @@ mod tests {
             });
         }
         let g = glb(&json(&nodes.join(","), 0), &tri_bin());
+        assert!(read_glb_bytes(&g).is_err());
+    }
+
+    #[test]
+    fn glb_wide_children_array_is_rejected() {
+        let kids = vec!["1"; 20_000].join(",");
+        let nodes = format!(r#"{{"children":[{kids}]}},{{"mesh":0}}"#);
+        let g = glb(&json(&nodes, 0), &tri_bin());
         assert!(read_glb_bytes(&g).is_err());
     }
 }
