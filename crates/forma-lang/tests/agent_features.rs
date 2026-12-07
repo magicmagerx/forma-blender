@@ -74,3 +74,15 @@ fn critique_flags_loose_and_floating_parts() {
     let (_, t) = run(false, "a = box(1,1,1,z0=0)\ncritique(a)\na");
     assert!(t.contains("critique: OK"), "{t}");
 }
+
+#[test]
+fn relax_rounds_corners_and_stays_watertight() {
+    let (s0, _) = run(false, "a = box(1,1,1) | remesh(voxel_size=0.1)\na");
+    let (s1, t) = run(false, "a = box(1,1,1) | remesh(voxel_size=0.1) | relax(iters=40, factor=0.5)\na");
+    assert!(t.contains("WT=ok"), "{t}");
+    let (a0, a1) = (s0.get_part("a").unwrap(), s1.get_part("a").unwrap());
+    let (v0, v1) = (a0.signed_volume(), a1.signed_volume());
+    assert!((v1 - v0).abs() < 0.05 * v0, "volume {v0} -> {v1}");
+    let far = |m: &forma_core::mesh::PolyMesh| m.verts.iter().map(|p| p.x.abs() + p.y.abs() + p.z.abs()).fold(0.0, f64::max);
+    assert!(far(a1) < far(a0) - 0.02, "corner not pulled in: {} vs {}", far(a0), far(a1));
+}

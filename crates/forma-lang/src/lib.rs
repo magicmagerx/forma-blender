@@ -117,6 +117,7 @@ pub fn spec_topic(topic: &str) -> Result<String, String> {
         "remesh" => Ok(
             "Forma-Pipe // Remesh, Bisect & Import:\n\
              - `remesh(voxel_size=0.08)` — pure-Rust Surface Nets voxel remesh (heals dirty/multi-shell meshes to watertight)\n\
+             - `relax(iters=5, factor=0.5)` — Taubin smoothing (no shrink, keeps watertight); use after `remesh` for organic shapes\n\
              - `bisect(normal=(0,0,1), offset=0.0, clear_inner=false)` — exact watertight half-space plane cut + planar cap\n\
              - `load(\"path.glb|obj|stl\")` — import external 3D asset (or uploaded key in forma-server)"
         ),

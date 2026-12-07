@@ -1183,6 +1183,11 @@ impl<'a> Parser<'a> {
                     .map(|v| v.as_num(&ctx)).transpose()?.unwrap_or(0.0);
                 forma_core::remesh::remesh_voxel(&mesh, vs, op_id).map_err(|e| format!("{ctx}: {e}"))
             }
+            "relax" => {
+                let iters = kw.get("iters").or_else(|| pos.first()).map(|v| v.as_num(&ctx)).transpose()?.unwrap_or(5.0).clamp(0.0, 200.0) as usize;
+                let factor = kw.get("factor").or_else(|| pos.get(1)).map(|v| v.as_num(&ctx)).transpose()?.unwrap_or(0.5);
+                Ok(forma_core::remesh::relax(&mesh, iters, factor))
+            }
             "bisect" => {
                 let n = kw.get("normal").or_else(|| pos.first())
                     .map(|v| v.as_vec3(&ctx)).transpose()?.unwrap_or(Vec3::Z);
