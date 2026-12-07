@@ -81,7 +81,7 @@ Ops (`|` or `op(m,...)`; `add`/`cut` take `at=(x,y,z)` or `[...]`):
 - `add(b, at=)` | `cut(b, at=)` | `intersect(b)` | `mirror(x|y|z)` | `shell(t, open_top=true)` | `subsurf(levels=1, crease=false)`
 - `bevel(edges, w, segs=1)` (vertical|top_rim|bottom_rim|outer_rim|sharp|all) | `extrude(faces, d)` | `inset(faces, amt, depth=0)`
 - `move(x,y,z)` | `rot(rx,ry,rz, pivot=)` | `scale(sx,sy,sz, pivot=)` (pivot: origin(default)|center|base|(x,y,z)) | `align(x|y|z, min|center|max, val)` | `on(base)` | `align_z0(z)`
-- `mat(name, color=(r,g,b), metallic=0.1, roughness=0.5, alpha=1)` (alpha<1 = glass/transparent; parts keep their own mat when joined with `add`) | `color(r,g,b)` | `clearance(a,b)` | `section(p,z)` | `critique(p)` (loose pieces/floating/aspect)
+- `mat(name, color=(r,g,b), metallic=0.1, roughness=0.5, alpha=1)` (alpha<1 = glass/transparent; parts keep their own mat when joined with `add`) | `color(r,g,b)` | `clearance(a,b)` | `section(p,z)` | `collider("box"|faces=64)` (physics proxy) | `critique(p)` (loose pieces/floating/aspect)
 More: `inspect(topic="deform|curves|uv|remesh|scene|blender|recipes")`"#;
 
 /// Progressive on-demand Tier-1 domain specs (paid 0 tokens unless requested!).

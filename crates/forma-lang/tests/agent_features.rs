@@ -86,3 +86,13 @@ fn relax_rounds_corners_and_stays_watertight() {
     let far = |m: &forma_core::mesh::PolyMesh| m.verts.iter().map(|p| p.x.abs() + p.y.abs() + p.z.abs()).fold(0.0, f64::max);
     assert!(far(a1) < far(a0) - 0.02, "corner not pulled in: {} vs {}", far(a0), far(a1));
 }
+
+#[test]
+fn collider_box_and_decimated_proxy() {
+    let (s, t) = run(false, "a = sphere(1, segs=32) | move(2,0,3)\nb = a | collider(\"box\")\nc = a | collider(faces=48)\nc");
+    assert!(t.contains("WT=ok"), "{t}");
+    let (a, b, c) = (s.get_part("a").unwrap(), s.get_part("b").unwrap(), s.get_part("c").unwrap());
+    assert_eq!(b.faces.len(), 6);
+    assert!((b.aabb().center().z - a.aabb().center().z).abs() < 1e-9);
+    assert!(c.faces.len() <= 60 && c.faces.len() < a.faces.len(), "{} -> {}", a.faces.len(), c.faces.len());
+}

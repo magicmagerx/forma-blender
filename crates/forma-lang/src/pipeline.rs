@@ -1183,6 +1183,20 @@ impl<'a> Parser<'a> {
                     .map(|v| v.as_num(&ctx)).transpose()?.unwrap_or(0.0);
                 forma_core::remesh::remesh_voxel(&mesh, vs, op_id).map_err(|e| format!("{ctx}: {e}"))
             }
+            // Game physics proxy: `collider("box")` = bounding box, `collider(faces=48)` = decimated hull-ish proxy.
+            "collider" => {
+                let kind = kw.get("kind").or_else(|| pos.first()).map(|v| v.as_str(&ctx).map(str::to_string)).transpose()?;
+                if kind.as_deref() == Some("box") {
+                    let bb = mesh.aabb();
+                    let s = bb.size();
+                    let mut b = forma_core::primitives::make_box(s.x, s.y, s.z, op_id);
+                    b.translate(bb.center());
+                    Ok(b)
+                } else {
+                    let faces = kw.get("faces").map(|v| v.as_num(&ctx)).transpose()?.unwrap_or(64.0).max(8.0) as usize;
+                    forma_core::ops::decimate_mesh(&mesh, 0.0, Some(faces), op_id).map_err(|e| format!("{ctx}: {e}"))
+                }
+            }
             "relax" => {
                 let iters = kw.get("iters").or_else(|| pos.first()).map(|v| v.as_num(&ctx)).transpose()?.unwrap_or(5.0).clamp(0.0, 200.0) as usize;
                 let factor = kw.get("factor").or_else(|| pos.get(1)).map(|v| v.as_num(&ctx)).transpose()?.unwrap_or(0.5);
