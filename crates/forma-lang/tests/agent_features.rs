@@ -64,3 +64,13 @@ fn every_recipe_builds_watertight_in_strict_mode() {
     }
     assert!(forma_lang::spec_topic("recipe:nope").is_err());
 }
+
+#[test]
+fn critique_flags_loose_and_floating_parts() {
+    let (_, t) = run(false, "a = box(1,1,1) | add(box(1,1,1,at=(5,0,0)))\ncritique(a)\na");
+    assert!(t.contains("LOOSE: 2"), "{t}");
+    let (_, t) = run(false, "a = box(1,1,1,z0=3)\ncritique(a)\na");
+    assert!(t.contains("FLOATING"), "{t}");
+    let (_, t) = run(false, "a = box(1,1,1,z0=0)\ncritique(a)\na");
+    assert!(t.contains("critique: OK"), "{t}");
+}

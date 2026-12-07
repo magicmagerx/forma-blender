@@ -589,6 +589,15 @@ impl<'a> Parser<'a> {
                 self.scene.push_note(rep.summary("a", "b"));
                 return Ok(Val::Num(rep.min_distance));
             }
+            "critique" => {
+                let m = pos.first().or_else(|| kw.get("part")).ok_or(format!("{ctx}: missing part"))?.as_mesh(&ctx)?;
+                let notes = forma_core::critique::critique(&m);
+                let loose = notes.iter().filter(|n| !n.starts_with("OK")).count();
+                for n in notes {
+                    self.scene.push_note(format!("critique: {n}"));
+                }
+                return Ok(Val::Num(loose as f64));
+            }
             "section" => {
                 let m = pos.first().or_else(|| kw.get("part")).ok_or(format!("{ctx}: missing part"))?.as_mesh(&ctx)?;
                 let z = get_num(1, "z", Some(0.0))?;
