@@ -915,6 +915,8 @@ impl<'a> Parser<'a> {
                     _ => BoolOp::Difference,
                 };
                 let other_mesh = pos.first().or_else(|| kw.get("other")).ok_or(format!("{ctx}: missing operand"))?.as_mesh(&ctx)?;
+                let has_vcols = |m: &PolyMesh| m.faces.iter().any(|f| !f.vcols.is_empty());
+                let had_vcols = has_vcols(&mesh) || has_vcols(&other_mesh);
                 let placements = if let Some(at) = kw.get("at") {
                     let pts = at.as_vec3_list(&ctx)?;
                     if pts.len() > MAX_BATCH_POINTS {
@@ -944,6 +946,9 @@ impl<'a> Parser<'a> {
                     }
                     mesh = forma_core::boolean::boolean_op(&mesh, &inst, kind, None, op_id)
                         .map_err(|e| format!("{ctx}: {e}"))?;
+                }
+                if had_vcols && mesh.faces.iter().any(|f| f.vcols.len() != f.verts.len()) {
+                    self.scene.push_note(format!("{op_name}: gradient vertex colors are dropped by booleans; apply `gradient` after the last add/cut/intersect"));
                 }
                 Ok(mesh)
             }

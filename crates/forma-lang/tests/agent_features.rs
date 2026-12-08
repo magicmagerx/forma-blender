@@ -181,3 +181,11 @@ fn smooth_gradient_writes_vertex_colors_to_glb_and_blender_script() {
     assert!(py.contains("vcols=[") && !py.contains("vcols=[]"), "no vcols in script");
     assert!(py.contains("ShaderNodeVertexColor"));
 }
+
+#[test]
+fn boolean_drops_gradient_colors_with_a_note() {
+    let (_, t) = run(false, "a = sphere(0.8) | gradient((1,0,0),(0,0,1))\nb = box(1,1,1) | move(0.5,0,0)\nj = a | add(b)\nj");
+    assert!(t.contains("gradient vertex colors are dropped"), "{t}");
+    let (_, t) = run(false, "a = sphere(0.8) | add(box(1,1,1) | move(0.5,0,0)) | gradient((1,0,0),(0,0,1))\na");
+    assert!(!t.contains("dropped"), "{t}");
+}
