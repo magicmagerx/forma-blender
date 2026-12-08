@@ -3,8 +3,8 @@
 
 use crate::mesh::PolyMesh;
 
-/// Number of face-connected pieces and their face counts (largest first).
-pub fn components(mesh: &PolyMesh) -> Vec<usize> {
+/// Face-connected pieces as (face count, bbox min, bbox max), largest first.
+pub fn components(mesh: &PolyMesh) -> Vec<(usize, [f64; 3], [f64; 3])> {
     let n = mesh.verts.len();
     let mut parent: Vec<usize> = (0..n).collect();
     fn find(p: &mut [usize], mut x: usize) -> usize {
@@ -14,6 +14,16 @@ pub fn components(mesh: &PolyMesh) -> Vec<usize> {
         }
         x
     }
+    // Boolean seams can leave coincident but unwelded vertices; treat equal positions as one.
+    let mut seen = std::collections::HashMap::new();
+    for (i, v) in mesh.verts.iter().enumerate() {
+        let key = ((v.x * 1e6).round() as i64, (v.y * 1e6).round() as i64, (v.z * 1e6).round() as i64);
+        let j = *seen.entry(key).or_insert(i);
+        if j != i {
+            let (a, b) = (find(&mut parent, i), find(&mut parent, j));
+            parent[a] = b;
+        }
+    }
     for f in &mesh.faces {
         let first = f.verts[0];
         for &v in &f.verts[1..] {
@@ -21,12 +31,20 @@ pub fn components(mesh: &PolyMesh) -> Vec<usize> {
             parent[a] = b;
         }
     }
-    let mut counts = std::collections::HashMap::new();
+    let mut counts: std::collections::HashMap<usize, (usize, [f64; 3], [f64; 3])> = std::collections::HashMap::new();
     for f in &mesh.faces {
-        *counts.entry(find(&mut parent, f.verts[0])).or_insert(0usize) += 1;
+        let e = counts.entry(find(&mut parent, f.verts[0])).or_insert((0, [f64::INFINITY; 3], [f64::NEG_INFINITY; 3]));
+        e.0 += 1;
+        for &v in f.verts.iter() {
+            let p = mesh.verts[v];
+            for (k, x) in [p.x, p.y, p.z].into_iter().enumerate() {
+                e.1[k] = e.1[k].min(x);
+                e.2[k] = e.2[k].max(x);
+            }
+        }
     }
-    let mut c: Vec<usize> = counts.into_values().collect();
-    c.sort_unstable_by(|a, b| b.cmp(a));
+    let mut c: Vec<_> = counts.into_values().collect();
+    c.sort_unstable_by(|a, b| b.0.cmp(&a.0));
     c
 }
 
@@ -38,9 +56,13 @@ pub fn critique(mesh: &PolyMesh) -> Vec<String> {
     let comp = components(mesh);
     if comp.len() > 1 {
         out.push(format!(
-            "LOOSE: {} disconnected pieces (faces {:?}); pieces that should touch must overlap by a few mm so `add` fuses them",
+            "LOOSE: {} disconnected pieces; pieces that should touch must overlap by a few mm so `add` fuses them. Smaller ones: {}",
             comp.len(),
-            &comp[..comp.len().min(6)]
+            comp[1..comp.len().min(5)]
+                .iter()
+                .map(|(n, lo, hi)| format!("{n} faces at [{:.2},{:.2},{:.2}]..[{:.2},{:.2},{:.2}]", lo[0], lo[1], lo[2], hi[0], hi[1], hi[2]))
+                .collect::<Vec<_>>()
+                .join("; ")
         ));
     }
     let bb = mesh.aabb();
