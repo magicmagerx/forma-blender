@@ -710,6 +710,9 @@ fn bevel_general_polyhedron(
     Ok(out)
 }
 
+/// Upper bound on faces a single subdivision step may produce (stays under the scene face budget so agents get a note instead of an error).
+pub const SUBSURF_MAX_FACES: usize = 150_000;
+
 /// Exact Catmull-Clark subdivision (`levels` iterations) on closed manifold polyhedral meshes.
 pub fn subsurf_catmull_clark(mesh: &PolyMesh, levels: usize, op_id: u32) -> PolyMesh {
     subsurf_catmull_clark_creased(mesh, levels, None, op_id)
@@ -724,12 +727,24 @@ pub fn subsurf_catmull_clark_creased(
     crease_deg: Option<f64>,
     op_id: u32,
 ) -> PolyMesh {
+    subsurf_budgeted(mesh, levels, crease_deg, op_id).0
+}
+
+/// Like `subsurf_catmull_clark_creased` but also returns how many subdivision steps actually ran.
+pub fn subsurf_budgeted(mesh: &PolyMesh, levels: usize, crease_deg: Option<f64>, op_id: u32) -> (PolyMesh, usize) {
     let cos_thresh = crease_deg.map(|d| d.to_radians().cos());
     let mut curr = mesh.clone();
+    let mut done = 0;
     for _ in 0..levels.min(4) {
+        // One step yields one quad per face corner; stop before the output exceeds the budget.
+        let next_faces: usize = curr.faces.iter().map(|f| f.verts.len()).sum();
+        if next_faces > SUBSURF_MAX_FACES {
+            break;
+        }
         curr = catmull_clark_step(&curr, cos_thresh, op_id);
+        done += 1;
     }
-    curr
+    (curr, done)
 }
 
 /// Zero-HashMap, sort-based Catmull-Clark subdivision step (with optional sharp-crease preservation).

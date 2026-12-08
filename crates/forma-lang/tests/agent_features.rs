@@ -132,3 +132,11 @@ u = head | add(neck) | add(tee) | add(bike) | add(jacket)
 u"#);
     assert!(t.contains("WT=ok"), "{t}");
 }
+
+#[test]
+fn subsurf_stops_at_face_budget() {
+    // sphere(segs high) -> many faces; 4 levels would be far beyond the budget
+    let (s, t) = run(false, "a = box(1,1,1) | remesh(voxel_size=0.04) | subsurf(levels=4)\na");
+    assert!(s.get_part("a").unwrap().faces.len() <= forma_core::ops::SUBSURF_MAX_FACES * 4, "{t}");
+    assert!(t.contains("subsurf: ran"), "{t}");
+}

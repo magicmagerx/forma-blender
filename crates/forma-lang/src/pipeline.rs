@@ -1004,7 +1004,11 @@ impl<'a> Parser<'a> {
                 } else {
                     None
                 };
-                Ok(forma_core::ops::subsurf_catmull_clark_creased(&mesh, lv, crease_deg, op_id))
+                let (out, done) = forma_core::ops::subsurf_budgeted(&mesh, lv, crease_deg, op_id);
+                if done < lv.min(4) {
+                    self.scene.push_note(format!("subsurf: ran {done} of {} levels (face budget {}); use fewer levels or a coarser base", lv.min(4), forma_core::ops::SUBSURF_MAX_FACES));
+                }
+                Ok(out)
             }
             "move" | "translate" => {
                 let v = if pos.len() == 1 {
