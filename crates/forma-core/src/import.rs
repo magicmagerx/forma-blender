@@ -339,6 +339,8 @@ pub fn read_glb_bytes(bytes: &[u8]) -> Result<PolyMesh, String> {
     let mut out = PolyMesh::new();
     let mut weld: HashMap<(i64, i64, i64), usize> = HashMap::new();
     let mut mat_map: HashMap<usize, u16> = HashMap::new();
+    // faces whose primitive has no material; they must not silently inherit slot 0
+    let mut unmaterialed: Vec<usize> = Vec::new();
 
     for (mesh_idx, world_m) in mesh_instances {
         let Some(mobj) = meshes_arr.get(mesh_idx) else { continue };
@@ -452,8 +454,9 @@ pub fn read_glb_bytes(bytes: &[u8]) -> Result<PolyMesh, String> {
                 }
                 if tri[0] != tri[1] && tri[1] != tri[2] && tri[2] != tri[0] {
                     let fi = out.add_face(SmallVec::from_slice(tri), 0, Some("imported"));
-                    if let Some(slot) = mat_slot {
-                        out.faces[fi].mat_id = slot;
+                    match mat_slot {
+                        Some(slot) => out.faces[fi].mat_id = slot,
+                        None => unmaterialed.push(fi),
                     }
                 }
             }
@@ -462,6 +465,12 @@ pub fn read_glb_bytes(bytes: &[u8]) -> Result<PolyMesh, String> {
 
     if out.faces.is_empty() {
         return Err("GLB contained no triangle meshes".into());
+    }
+    if !unmaterialed.is_empty() && !out.materials.is_empty() {
+        let slot = out.add_material(Material::default());
+        for fi in unmaterialed {
+            out.faces[fi].mat_id = slot;
+        }
     }
     out.ensure_outward_winding();
     Ok(out)
@@ -524,6 +533,21 @@ mod tests {
     fn glb_valid_triangle_imports() {
         let g = glb(&json(r#"{"mesh":0}"#, 0), &tri_bin());
         assert_eq!(read_glb_bytes(&g).unwrap().faces.len(), 1);
+    }
+
+    #[test]
+    fn glb_primitive_without_material_does_not_take_slot_zero() {
+        let j = r#"{"asset":{"version":"2.0"},"nodes":[{"mesh":0}],
+        "materials":[{"name":"red","pbrMetallicRoughness":{"baseColorFactor":[1,0,0,1]}}],
+        "meshes":[{"primitives":[{"attributes":{"POSITION":0},"material":0},{"attributes":{"POSITION":0}}]}],
+        "accessors":[{"bufferView":0,"count":3,"componentType":5126,"type":"VEC3"}],
+        "bufferViews":[{"buffer":0,"byteLength":36}]}"#;
+        let m = read_glb_bytes(&glb(j, &tri_bin())).unwrap();
+        assert_eq!(m.faces.len(), 2);
+        let red = m.materials[m.faces[0].mat_id as usize].name.clone();
+        let other = m.materials[m.faces[1].mat_id as usize].name.clone();
+        assert_eq!(red, "red");
+        assert_ne!(other, "red", "unmaterialed face inherited slot 0");
     }
 
     #[test]
