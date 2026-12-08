@@ -107,3 +107,28 @@ fn union_with_near_tangent_tube_stays_watertight() {
         u = head | add(smile) | add(cap)\nu");
     assert!(t.contains("WT=ok"), "{t}");
 }
+
+// Regression: the retry loop accepted a result with no bad edges but flipped winding (WT=BAD).
+#[test]
+fn union_chain_with_coplanar_print_keeps_consistent_winding() {
+    let (_, t) = run(false, r#"head = cyl(0.82, 1.3, segs=48, z0=3.9)
+  | bevel(outer_rim, 0.34, segs=5)
+  | mat("skin", color=(0.91, 0.85, 0.79), metallic=0.0, roughness=0.6)
+neck = cyl(0.3, 0.3, segs=20, z0=3.8)
+  | mat("skin", color=(0.91, 0.85, 0.79), metallic=0.0, roughness=0.6)
+tee = box(1.9, 0.95, 2.0, z0=2.0)
+  | bevel(vertical, 0.05, segs=2)
+  | mat("tee_blue", color=(0.05, 0.5, 0.75), metallic=0.0, roughness=0.8)
+bike = torus(0.12, 0.025) | rot(90, 0, 0) | move(-0.2, -0.46, 2.95)
+  | add(torus(0.12, 0.025) | rot(90, 0, 0) | move(0.22, -0.46, 2.95))
+  | add(box(0.5, 0.04, 0.05, at=(0.0, -0.46, 3.08)))
+  | add(box(0.05, 0.04, 0.3, at=(0.22, -0.46, 3.12)))
+  | mat("print_black", color=(0.03, 0.04, 0.06), metallic=0.0, roughness=0.6)
+jacket = box(2.1, 1.05, 2.0, z0=2.0)
+  | bevel(vertical, 0.05, segs=2)
+  | cut(box(0.75, 0.5, 2.2, at=(0, -0.6, 3.0)))
+  | mat("jacket_black", color=(0.04, 0.04, 0.05), metallic=0.0, roughness=0.85)
+u = head | add(neck) | add(tee) | add(bike) | add(jacket)
+u"#);
+    assert!(t.contains("WT=ok"), "{t}");
+}

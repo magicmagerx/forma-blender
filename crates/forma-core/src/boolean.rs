@@ -1209,7 +1209,7 @@ fn count_bad_edges(mesh: &PolyMesh) -> usize {
     if mesh.faces.is_empty() {
         return 1;
     }
-    let mut edges: Vec<u64> = Vec::with_capacity(mesh.faces.len() * 3);
+    let mut edges: Vec<(u64, i8)> = Vec::with_capacity(mesh.faces.len() * 3);
     for f in &mesh.faces {
         let n = f.verts.len();
         for i in 0..n {
@@ -1217,7 +1217,7 @@ fn count_bad_edges(mesh: &PolyMesh) -> usize {
             let v = f.verts[(i + 1) % n];
             if u != v {
                 let (a, b) = if u < v { (u, v) } else { (v, u) };
-                edges.push(((a as u64) << 32) | (b as u64));
+                edges.push((((a as u64) << 32) | (b as u64), if u < v { 1 } else { -1 }));
             }
         }
     }
@@ -1226,12 +1226,15 @@ fn count_bad_edges(mesh: &PolyMesh) -> usize {
     let mut i = 0;
     let m = edges.len();
     while i < m {
-        let e = edges[i];
+        let e = edges[i].0;
         let mut j = i + 1;
-        while j < m && edges[j] == e {
+        let mut dir = edges[i].1 as i32;
+        while j < m && edges[j].0 == e {
+            dir += edges[j].1 as i32;
             j += 1;
         }
-        if j - i != 2 {
+        // 2 faces must traverse a shared edge in opposite directions (consistent winding)
+        if j - i != 2 || dir != 0 {
             bad += 1;
         }
         i = j;
