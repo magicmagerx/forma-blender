@@ -189,3 +189,14 @@ fn boolean_drops_gradient_colors_with_a_note() {
     let (_, t) = run(false, "a = sphere(0.8) | add(box(1,1,1) | move(0.5,0,0)) | gradient((1,0,0),(0,0,1))\na");
     assert!(!t.contains("dropped"), "{t}");
 }
+
+#[test]
+fn scene_glb_welds_shared_vertices() {
+    let (s, _) = run(false, "a = sphere(1.0) | smooth(35)\na");
+    let m = std::sync::Arc::new(s.get_part("a").unwrap().clone());
+    let glb = forma_core::export::write_scene_glb_bytes(&[("a", &m, [0.0; 3])], false).unwrap();
+    let jl = u32::from_le_bytes(glb[12..16].try_into().unwrap()) as usize;
+    let j: serde_json::Value = serde_json::from_slice(&glb[20..20 + jl]).unwrap();
+    let verts = j["accessors"][0]["count"].as_u64().unwrap() as usize;
+    assert!(verts < m.faces.len() * 2, "scene export not welded: {verts} verts for {} faces", m.faces.len());
+}

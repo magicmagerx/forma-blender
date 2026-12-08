@@ -288,6 +288,7 @@ pub fn write_scene_glb_bytes(
             let has_vcols = mesh.faces.iter().any(|f| f.vcols.len() == f.verts.len());
             let mut cols: Vec<[f32; 3]> = Vec::new();
             let mut group_indices: Vec<Vec<u32>> = (0..num_groups).map(|_| Vec::new()).collect();
+            let mut weld: HashMap<([i32; 3], [i32; 3], [i32; 2], [i32; 3]), u32> = HashMap::new();
             let mut bmin = [f32::INFINITY; 3];
             let mut bmax = [f32::NEG_INFINITY; 3];
 
@@ -307,11 +308,22 @@ pub fn write_scene_glb_bytes(
                             bmin[k] = bmin[k].min(p[k]);
                             bmax[k] = bmax[k].max(p[k]);
                         }
-                        let id = positions.len() as u32;
-                        positions.push(p);
-                        normals.push(n);
-                        uvs.push(uv);
-                        if has_vcols { cols.push(if f.vcols.len() == f.verts.len() { f.vcols[ci] } else { [1.0; 3] }); }
+                        let col = if f.vcols.len() == f.verts.len() { f.vcols[ci] } else { [1.0; 3] };
+                        // weld identical corners (position+normal+uv+color) so shared vertices are stored once
+                        let key = (
+                            [(p[0] * 1e5).round() as i32, (p[1] * 1e5).round() as i32, (p[2] * 1e5).round() as i32],
+                            [(n[0] * 1e4).round() as i32, (n[1] * 1e4).round() as i32, (n[2] * 1e4).round() as i32],
+                            [(uv[0] * 1e5).round() as i32, (uv[1] * 1e5).round() as i32],
+                            [(col[0] * 1e3).round() as i32, (col[1] * 1e3).round() as i32, (col[2] * 1e3).round() as i32],
+                        );
+                        let id = *weld.entry(key).or_insert_with(|| {
+                            let id = positions.len() as u32;
+                            positions.push(p);
+                            normals.push(n);
+                            uvs.push(uv);
+                            if has_vcols { cols.push(col); }
+                            id
+                        });
                         group_indices[gid].push(id);
                     }
                 }
