@@ -1602,13 +1602,21 @@ pub fn boolean_op(
     // Fixed-size nudges first; if micro-features (e.g. a tube grazing a surface a few 1e-3 away)
     // survive, escalate to nudges proportional to the model size (still << visible, ~1e-4..1e-3 of the diagonal).
     let diag = a.aabb().size().len().max(b.aabb().size().len());
-    let perturbations = [
+    let mut perturbations = vec![
         (Vec3::new(1.37e-5, -2.11e-5, 1.73e-5), 1.0 + 1.9e-5),
         (Vec3::new(-2.91e-5, 1.63e-5, -1.49e-5), 1.0 - 2.3e-5),
         (Vec3::new(1.0, -1.3, 0.7) * (1e-4 * diag), 1.0 + 1e-4),
         (Vec3::new(-0.9, 0.6, -1.2) * (5e-4 * diag), 1.0 - 3e-4),
         (Vec3::new(0.8, 1.1, -0.6) * (2e-3 * diag), 1.0 + 1e-3),
     ];
+    // Grazing tangent rings (a tube just touching a curved body) can fail inside a band a few 1e-4*diag wide,
+    // so the fixed nudges above may all land in it. Fall back to a deterministic spread of sizes and directions.
+    for k in 1..=16u32 {
+        let f = k as f64;
+        let dir = Vec3::new((f * 2.399).sin(), (f * 3.711).cos(), (f * 1.618).sin() + 0.35).normalized();
+        let mag = diag * 1e-4 * (1.0 + 0.9 * f);
+        perturbations.push((dir * mag, 1.0 + 1e-4 * (f * 1.7).sin()));
+    }
     let first_empty = res.faces.is_empty();
     // The perturbed retries can turn a correct empty result (A - A, A inside B) into a ~1e-5 sliver.
     let min_vol = a.signed_volume().abs().min(b.signed_volume().abs());
