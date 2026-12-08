@@ -37,6 +37,9 @@ pub struct Face {
     pub mat_id: u16,
     #[serde(default)]
     pub uvs: Vec<[f32; 2]>,
+    /// Optional per-corner RGB vertex colors (same length as `verts` when set); lost by topology-rebuilding ops, so apply last.
+    #[serde(default)]
+    pub vcols: Vec<[f32; 3]>,
 }
 
 impl Face {
@@ -48,6 +51,7 @@ impl Face {
             op_id,
             mat_id: 0,
             uvs: Vec::new(),
+            vcols: Vec::new(),
         }
     }
 

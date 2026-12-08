@@ -629,7 +629,7 @@ impl<'a> Parser<'a> {
             | "extrude" | "inset" | "subsurf" | "subdiv" | "move" | "translate" | "rot"
             | "rotate" | "scale" | "align_z0" | "align" | "on" | "place_on" | "mirror"
             | "pattern_linear" | "pattern_radial" | "array" | "radial"
-            | "mat" | "material" | "color" => {
+            | "mat" | "material" | "color" | "gradient" => {
                 if pos.is_empty() {
                     return Err(format!("{ctx}: requires target mesh as first argument (or use `mesh | {name}(...)`)"));
                 }
@@ -1082,6 +1082,69 @@ impl<'a> Parser<'a> {
                     roughness: roughness.clamp(0.0, 1.0),
                 };
                 mesh.assign_material(mat, tag_filter);
+                Ok(mesh)
+            }
+            "gradient" => {
+                // gradient(from=(r,g,b), to=(r,g,b), axis=z, steps=24, variants=0, jitter=0.06, alpha=1)
+                let c0 = kw.get("from").or_else(|| pos.first()).ok_or(format!("{ctx}: missing from color"))?.as_vec3(&ctx)?;
+                let c1 = kw.get("to").or_else(|| pos.get(1)).ok_or(format!("{ctx}: missing to color"))?.as_vec3(&ctx)?;
+                let ax = kw.get("axis").map(|v| v.as_str(&ctx)).transpose()?.and_then(|s| s.chars().next()).unwrap_or('z');
+                let ai = match ax { 'x' => 0, 'y' => 1, _ => 2 };
+                let steps = kw.get("steps").map(|v| v.as_num(&ctx)).transpose()?.unwrap_or(24.0).clamp(2.0, 64.0) as usize;
+                let variants = kw.get("variants").map(|v| v.as_num(&ctx)).transpose()?.unwrap_or(0.0).clamp(0.0, 4.0) as u64;
+                let jitter = kw.get("jitter").map(|v| v.as_num(&ctx)).transpose()?.unwrap_or(0.06) as f32;
+                let alpha = kw.get("alpha").map(|v| v.as_num(&ctx)).transpose()?.unwrap_or(1.0).clamp(0.0, 1.0) as f32;
+                let metallic = kw.get("metallic").map(|v| v.as_num(&ctx)).transpose()?.unwrap_or(0.1).clamp(0.0, 1.0) as f32;
+                let roughness = kw.get("roughness").map(|v| v.as_num(&ctx)).transpose()?.unwrap_or(0.5).clamp(0.0, 1.0) as f32;
+                let comp = |v: Vec3| [v.x, v.y, v.z][ai];
+                let (lo, hi) = mesh.verts.iter().fold((f64::MAX, f64::MIN), |(l, h), v| (l.min(comp(*v)), h.max(comp(*v))));
+                let span = (hi - lo).max(1e-9);
+                if kw.get("steps").is_none() {
+                    // smooth: per-corner vertex colors (COLOR_0 / Blender color attribute) on one white material
+                    mesh.assign_material(
+                        forma_core::Material { name: "gradient".into(), color: [1.0, 1.0, 1.0, alpha], metallic, roughness },
+                        None,
+                    );
+                    let verts = mesh.verts.clone();
+                    for f in &mut mesh.faces {
+                        let var = if variants > 1 { (f.lineage.wrapping_mul(0x9E37_79B9_7F4A_7C15) >> 40) % variants } else { 0 };
+                        let off = if variants > 1 { (var as f32 / (variants - 1) as f32 * 2.0 - 1.0) * jitter } else { 0.0 };
+                        f.vcols = f.verts.iter().map(|&vi| {
+                            let tt = ((comp(verts[vi]) - lo) / span).clamp(0.0, 1.0);
+                            let ch = |a: f64, b: f64| ((a + (b - a) * tt) as f32 + off).clamp(0.0, 1.0);
+                            [ch(c0.x, c1.x), ch(c0.y, c1.y), ch(c0.z, c1.z)]
+                        }).collect();
+                    }
+                    return Ok(mesh);
+                }
+                if mesh.materials.is_empty() {
+                    mesh.materials.push(forma_core::Material::default());
+                }
+                let mut slots: std::collections::HashMap<(usize, u64), u16> = Default::default();
+                for fi in 0..mesh.faces.len() {
+                    let t = ((comp(mesh.face_centroid(fi)) - lo) / span).clamp(0.0, 1.0);
+                    let band = (t * (steps - 1) as f64).round() as usize;
+                    // variants: deterministic per-face shade offset in {-1..1}*jitter, hashed from lineage
+                    let var = if variants > 0 { mesh.faces[fi].lineage.wrapping_mul(0x9E37_79B9_7F4A_7C15) >> 40 } else { 0 } % (variants.max(1));
+                    let id = match slots.get(&(band, var)) {
+                        Some(&id) => id,
+                        None => {
+                            let tt = band as f64 / (steps - 1) as f64;
+                            let off = if variants > 1 { (var as f32 / (variants - 1) as f32 * 2.0 - 1.0) * jitter } else { 0.0 };
+                            let ch = |a: f64, b: f64| ((a + (b - a) * tt) as f32 + off).clamp(0.0, 1.0);
+                            let mat = forma_core::Material {
+                                name: format!("grad_{band}_{var}"),
+                                color: [ch(c0.x, c1.x), ch(c0.y, c1.y), ch(c0.z, c1.z), alpha],
+                                metallic,
+                                roughness,
+                            };
+                            let id = mesh.add_material(mat);
+                            slots.insert((band, var), id);
+                            id
+                        }
+                    };
+                    mesh.faces[fi].mat_id = id;
+                }
                 Ok(mesh)
             }
             "color" => {

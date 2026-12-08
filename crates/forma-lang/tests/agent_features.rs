@@ -149,3 +149,35 @@ fn decimate_keeps_face_lineage() {
     let out = s.get_part("b").unwrap();
     assert!(out.faces.iter().all(|f| src.contains(&f.lineage)), "decimate invented lineage ids");
 }
+
+#[test]
+fn gradient_bands_colors_along_axis_with_variants() {
+    let (s, t) = run(false, "a = box(1,1,2) | remesh(voxel_size=0.1) | gradient((1,0,0), (0,0,1), steps=8, variants=3)\na");
+    assert!(t.contains("WT=ok"), "{t}");
+    let m = s.get_part("a").unwrap();
+    let low = m.faces.iter().min_by(|a, b| cz(&m,a).partial_cmp(&cz(&m,b)).unwrap()).unwrap();
+    let high = m.faces.iter().max_by(|a, b| cz(&m,a).partial_cmp(&cz(&m,b)).unwrap()).unwrap();
+    assert!(m.materials[low.mat_id as usize].color[0] > 0.8, "bottom should be red");
+    assert!(m.materials[high.mat_id as usize].color[2] > 0.8, "top should be blue");
+    assert!(m.materials.len() > 8, "variants should add shades");
+}
+
+fn cz(m: &forma_core::PolyMesh, f: &forma_core::mesh::Face) -> f64 {
+    f.verts.iter().map(|&i| m.verts[i].z).sum::<f64>() / f.verts.len() as f64
+}
+
+#[test]
+fn smooth_gradient_writes_vertex_colors_to_glb_and_blender_script() {
+    let (s, t) = run(false, "a = box(1,1,2) | remesh(voxel_size=0.1) | gradient((1,0,0), (0,0,1))\na");
+    assert!(t.contains("WT=ok"), "{t}");
+    let m = s.get_part("a").unwrap();
+    assert_eq!(m.materials.len(), 1, "smooth mode should use one material");
+    let (lo, hi) = (m.faces.iter().flat_map(|f| f.verts.iter().zip(&f.vcols)).min_by(|a, b| m.verts[*a.0].z.partial_cmp(&m.verts[*b.0].z).unwrap()).unwrap(),
+                    m.faces.iter().flat_map(|f| f.verts.iter().zip(&f.vcols)).max_by(|a, b| m.verts[*a.0].z.partial_cmp(&m.verts[*b.0].z).unwrap()).unwrap());
+    assert!(lo.1[0] > 0.99 && hi.1[2] > 0.99, "ramp ends: {:?} {:?}", lo.1, hi.1);
+    let glb = forma_core::export::export_mesh_bytes(m, "glb").unwrap();
+    assert!(String::from_utf8_lossy(&glb).contains("COLOR_0"));
+    let py = String::from_utf8(forma_core::export::export_mesh_bytes(m, "py").unwrap()).unwrap();
+    assert!(py.contains("vcols=[") && !py.contains("vcols=[]"), "no vcols in script");
+    assert!(py.contains("ShaderNodeVertexColor"));
+}

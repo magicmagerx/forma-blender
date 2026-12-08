@@ -39,6 +39,8 @@ pub fn write_glb_bytes(mesh: &PolyMesh, yup: bool) -> Result<Vec<u8>, String> {
     let mut positions: Vec<[f32; 3]> = Vec::with_capacity(est_tris * 3);
     let mut normals: Vec<[f32; 3]> = Vec::with_capacity(est_tris * 3);
     let mut uvs: Vec<[f32; 2]> = Vec::with_capacity(est_tris * 3);
+    let has_vcols = mesh.faces.iter().any(|f| f.vcols.len() == f.verts.len());
+    let mut cols: Vec<[f32; 3]> = Vec::new();
     let mut group_indices: Vec<Vec<u32>> = (0..num_groups).map(|_| Vec::new()).collect();
     if num_groups == 1 {
         group_indices[0].reserve(est_tris * 3);
@@ -47,8 +49,8 @@ pub fn write_glb_bytes(mesh: &PolyMesh, yup: bool) -> Result<Vec<u8>, String> {
     let mut bmin = [f32::INFINITY; 3];
     let mut bmax = [f32::NEG_INFINITY; 3];
 
-    let use_weld = mesh.smooth_angle_deg.is_some() || mesh.faces.iter().any(|f| !f.uvs.is_empty());
-    let mut vert_cache: std::collections::HashMap<([i32; 3], [i32; 3], [i32; 2]), u32> = if use_weld {
+    let use_weld = true; // key includes normal+uv+color, so welding never merges visibly different corners
+    let mut vert_cache: std::collections::HashMap<([i32; 3], [i32; 3], [i32; 2], [i32; 3]), u32> = if use_weld {
         std::collections::HashMap::with_capacity(mesh.verts.len() * 2)
     } else {
         std::collections::HashMap::new()
@@ -68,6 +70,7 @@ pub fn write_glb_bytes(mesh: &PolyMesh, yup: bool) -> Result<Vec<u8>, String> {
                 let p = conv(v);
                 let n = conv(cn[ci]);
                 let uv = if has_face_uvs { f.uvs[ci] } else { triplanar_uv(v, raw_n) };
+                let col = if f.vcols.len() == f.verts.len() { f.vcols[ci] } else { [1.0; 3] };
                 for k in 0..3 {
                     bmin[k] = bmin[k].min(p[k]);
                     bmax[k] = bmax[k].max(p[k]);
@@ -77,12 +80,14 @@ pub fn write_glb_bytes(mesh: &PolyMesh, yup: bool) -> Result<Vec<u8>, String> {
                         [(p[0] * 1e5).round() as i32, (p[1] * 1e5).round() as i32, (p[2] * 1e5).round() as i32],
                         [(n[0] * 1e4).round() as i32, (n[1] * 1e4).round() as i32, (n[2] * 1e4).round() as i32],
                         [(uv[0] * 1e5).round() as i32, (uv[1] * 1e5).round() as i32],
+                        [(col[0] * 1e3).round() as i32, (col[1] * 1e3).round() as i32, (col[2] * 1e3).round() as i32],
                     );
                     let idx = *vert_cache.entry(key).or_insert_with(|| {
                         let id = positions.len() as u32;
                         positions.push(p);
                         normals.push(n);
                         uvs.push(uv);
+                        if has_vcols { cols.push(col); }
                         id
                     });
                     idxs.push(idx);
@@ -91,6 +96,7 @@ pub fn write_glb_bytes(mesh: &PolyMesh, yup: bool) -> Result<Vec<u8>, String> {
                     positions.push(p);
                     normals.push(n);
                     uvs.push(uv);
+                    if has_vcols { cols.push(col); }
                     idxs.push(id);
                 }
             }
@@ -124,6 +130,11 @@ pub fn write_glb_bytes(mesh: &PolyMesh, yup: bool) -> Result<Vec<u8>, String> {
         bin.extend_from_slice(&uv[1].to_le_bytes());
     }
 
+    let col_offset = bin.len();
+    for cc in &cols {
+        for k in 0..3 { bin.extend_from_slice(&cc[k].to_le_bytes()); }
+    }
+
     // Emit index slices for each non-empty material group
     let mut idx_views: Vec<(usize, usize, usize, usize)> = Vec::new(); // (gid, byte_offset, byte_len, count)
     for (gid, idxs) in group_indices.iter().enumerate() {
@@ -155,6 +166,7 @@ pub fn write_glb_bytes(mesh: &PolyMesh, yup: bool) -> Result<Vec<u8>, String> {
         uvs.len(),
     );
 
+    let col_attr = if has_vcols { format!(",\"COLOR_0\":{}", 3 + idx_views.len()) } else { String::new() };
     for (k, &(gid, off, blen, cnt)) in idx_views.iter().enumerate() {
         let bv_idx = 3 + k;
         let acc_idx = 3 + k;
@@ -171,15 +183,20 @@ pub fn write_glb_bytes(mesh: &PolyMesh, yup: bool) -> Result<Vec<u8>, String> {
         }
         if has_mats {
             prims_json.push_str(&format!(
-                r#"{{"attributes":{{"POSITION":0,"NORMAL":1,"TEXCOORD_0":2}},"indices":{},"material":{},"mode":4}}"#,
-                acc_idx, gid
+                r#"{{"attributes":{{"POSITION":0,"NORMAL":1,"TEXCOORD_0":2{}}},"indices":{},"material":{},"mode":4}}"#,
+                col_attr, acc_idx, gid
             ));
         } else {
             prims_json.push_str(&format!(
-                r#"{{"attributes":{{"POSITION":0,"NORMAL":1,"TEXCOORD_0":2}},"indices":{},"mode":4}}"#,
-                acc_idx
+                r#"{{"attributes":{{"POSITION":0,"NORMAL":1,"TEXCOORD_0":2{}}},"indices":{},"mode":4}}"#,
+                col_attr, acc_idx
             ));
         }
+    }
+
+    if has_vcols {
+        bviews_json.push_str(&format!(r#",{{"buffer":0,"byteOffset":{},"byteLength":{},"target":34962}}"#, col_offset, cols.len() * 12));
+        accs_json.push_str(&format!(r#",{{"bufferView":{},"componentType":5126,"count":{},"type":"VEC3"}}"#, 3 + idx_views.len(), cols.len()));
     }
 
     let mats_json = if has_mats {
@@ -268,6 +285,8 @@ pub fn write_scene_glb_bytes(
             let mut positions: Vec<[f32; 3]> = Vec::new();
             let mut normals: Vec<[f32; 3]> = Vec::new();
             let mut uvs: Vec<[f32; 2]> = Vec::new();
+            let has_vcols = mesh.faces.iter().any(|f| f.vcols.len() == f.verts.len());
+            let mut cols: Vec<[f32; 3]> = Vec::new();
             let mut group_indices: Vec<Vec<u32>> = (0..num_groups).map(|_| Vec::new()).collect();
             let mut bmin = [f32::INFINITY; 3];
             let mut bmax = [f32::NEG_INFINITY; 3];
@@ -292,6 +311,7 @@ pub fn write_scene_glb_bytes(
                         positions.push(p);
                         normals.push(n);
                         uvs.push(uv);
+                        if has_vcols { cols.push(if f.vcols.len() == f.verts.len() { f.vcols[ci] } else { [1.0; 3] }); }
                         group_indices[gid].push(id);
                     }
                 }
@@ -322,6 +342,14 @@ pub fn write_scene_glb_bytes(
             let uv_acc = accessors.len();
             accessors.push(serde_json::json!({"bufferView":uv_bv,"componentType":5126,"count":uvs.len(),"type":"VEC2"}));
 
+            let col_acc = if has_vcols {
+                let off = bin.len();
+                for cc in &cols { for k in 0..3 { bin.extend_from_slice(&cc[k].to_le_bytes()); } }
+                let bv = bviews.len();
+                bviews.push(serde_json::json!({"buffer":0,"byteOffset":off,"byteLength":cols.len()*12,"target":34962}));
+                accessors.push(serde_json::json!({"bufferView":bv,"componentType":5126,"count":cols.len(),"type":"VEC3"}));
+                Some(accessors.len() - 1)
+            } else { None };
             let mut prims: Vec<serde_json::Value> = Vec::new();
             for (gid, idxs) in group_indices.iter().enumerate() {
                 if idxs.is_empty() { continue; }
@@ -336,6 +364,7 @@ pub fn write_scene_glb_bytes(
                     "attributes": {"POSITION": pos_acc, "NORMAL": nrm_acc, "TEXCOORD_0": uv_acc},
                     "indices": iacc
                 });
+                if let Some(ca) = col_acc { prim["attributes"]["COLOR_0"] = serde_json::json!(ca); }
                 if has_mats {
                     let mat = &mesh.materials[gid];
                     let key = format!("{}:{:?}:{}:{}", mat.name, mat.color, mat.metallic, mat.roughness);
@@ -766,6 +795,16 @@ pub fn write_bpy_script_bytes(mesh: &PolyMesh) -> Result<Vec<u8>, String> {
         }
         s.push_str("),");
     }
+    let has_vcols = mesh.faces.iter().any(|f| f.vcols.len() == f.verts.len());
+    s.push_str("]\nvcols=[");
+    if has_vcols {
+        for f in &mesh.faces {
+            for ci in 0..f.verts.len() {
+                let c = if f.vcols.len() == f.verts.len() { f.vcols[ci] } else { [1.0; 3] };
+                s.push_str(&format!("{},{},{},1,", c[0], c[1], c[2]));
+            }
+        }
+    }
     s.push_str("]\nmat_idx=[");
     let n_mats = mesh.materials.len();
     for f in &mesh.faces {
@@ -798,7 +837,14 @@ pub fn write_bpy_script_bytes(mesh: &PolyMesh) -> Result<Vec<u8>, String> {
         "    if c[3]<1.0:\n",
         "        if hasattr(mt,'surface_render_method'): mt.surface_render_method='BLENDED'\n",
         "        if hasattr(mt,'blend_method'): mt.blend_method='BLEND'\n",
+        "    if vcols:\n",
+        "        vn=mt.node_tree.nodes.new('ShaderNodeVertexColor')\n",
+        "        vn.layer_name='Col'\n",
+        "        mt.node_tree.links.new(vn.outputs['Color'],b.inputs['Base Color'])\n",
         "    me.materials.append(mt)\n",
+        "if vcols:\n",
+        "    ca=me.color_attributes.new('Col','FLOAT_COLOR','CORNER')\n",
+        "    ca.data.foreach_set('color',vcols)\n",
         "if mats:\n",
         "    me.polygons.foreach_set('material_index',mat_idx)\n",
         "    me.update()\n",
