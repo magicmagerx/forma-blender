@@ -140,3 +140,12 @@ fn subsurf_stops_at_face_budget() {
     assert!(s.get_part("a").unwrap().faces.len() <= forma_core::ops::SUBSURF_MAX_FACES * 4, "{t}");
     assert!(t.contains("subsurf: ran"), "{t}");
 }
+
+#[test]
+fn decimate_keeps_face_lineage() {
+    let (s, t) = run(false, "a = sphere(1, segs=32)\nb = a | decimate(faces=200)\nb");
+    assert!(t.contains("WT=ok"), "{t}");
+    let src: std::collections::HashSet<_> = s.get_part("a").unwrap().faces.iter().map(|f| f.lineage).collect();
+    let out = s.get_part("b").unwrap();
+    assert!(out.faces.iter().all(|f| src.contains(&f.lineage)), "decimate invented lineage ids");
+}

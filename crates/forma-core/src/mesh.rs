@@ -96,7 +96,7 @@ pub struct PolyMesh {
     pub smooth_angle_deg: Option<f64>,
     #[serde(default)]
     pub weighted_normals: bool,
-    next_lineage: LineageId,
+    pub(crate) next_lineage: LineageId,
 }
 
 impl Default for PolyMesh {
