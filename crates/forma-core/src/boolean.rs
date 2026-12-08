@@ -1593,10 +1593,15 @@ pub fn boolean_op(
     }
 
     let tag_str = b_name.map(|n| format!("bool:{n}"));
+    #[cfg(not(target_arch = "wasm32"))]
+    let t_start = std::time::Instant::now();
     let (res, bad0) = run_bvh_csg(a, b, op, tag_str.as_deref(), op_id);
     if bad0 == 0 && !res.faces.is_empty() {
         return Ok(res);
     }
+    // The extended nudges (index >= 5) get a time budget so a big, hopeless union can't spend 20 full re-runs.
+    #[cfg(not(target_arch = "wasm32"))]
+    let extra_budget = (t_start.elapsed() * 8).max(std::time::Duration::from_millis(1500));
 
     // Simulation-of-Simplicity deterministic retry on grazing curved seams
     // Fixed-size nudges first; if micro-features (e.g. a tube grazing a surface a few 1e-3 away)
@@ -1627,6 +1632,10 @@ pub fn boolean_op(
     for (i, (shift, sc)) in perturbations.into_iter().enumerate() {
         // Large nudges turn a correct empty result (A - A) into a visible sliver; only use them to repair non-empty results.
         if first_empty && i >= 2 {
+            break;
+        }
+        #[cfg(not(target_arch = "wasm32"))]
+        if i >= 5 && t_start.elapsed() > extra_budget {
             break;
         }
         let mut bp = b.clone();
