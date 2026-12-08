@@ -96,3 +96,14 @@ fn collider_box_and_decimated_proxy() {
     assert!((b.aabb().center().z - a.aabb().center().z).abs() < 1e-9);
     assert!(c.faces.len() <= 60 && c.faces.len() < a.faces.len(), "{} -> {}", a.faces.len(), c.faces.len());
 }
+
+// Regression: a tube nearly tangent to a surface (3 surfaces meeting within ~3e-3) left
+// micro-edges that the 2e-5 perturbation retries could not resolve (WT=BAD NM=10).
+#[test]
+fn union_with_near_tangent_tube_stays_watertight() {
+    let (_, t) = run(false, "head = cyl(0.82, 1.3, segs=48, z0=3.9) | bevel(outer_rim, 0.28, segs=4)\n\
+        smile = arc_tube(center=(0, -0.8, 4.65), rx=0.34, rz=0.24, start=180, end=360, r=0.045) | mat(\"x\", color=(0.5,0.5,0.5))\n\
+        cap = sphere(0.9) | scale(1, 1.05, 0.85) | move(0, 0.04, 5.15) | intersect(box(2.4, 2.4, 1.23, at=(0, 0, 5.13))) | add(box(1.6, 0.6, 1.13, at=(0, 0.61, 4.71)) | bevel(vertical, 0.2, segs=3))\n\
+        u = head | add(smile) | add(cap)\nu");
+    assert!(t.contains("WT=ok"), "{t}");
+}

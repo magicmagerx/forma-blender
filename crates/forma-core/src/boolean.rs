@@ -1596,9 +1596,15 @@ pub fn boolean_op(
     }
 
     // Simulation-of-Simplicity deterministic retry on grazing curved seams
+    // Fixed-size nudges first; if micro-features (e.g. a tube grazing a surface a few 1e-3 away)
+    // survive, escalate to nudges proportional to the model size (still << visible, ~1e-4..1e-3 of the diagonal).
+    let diag = a.aabb().size().len().max(b.aabb().size().len());
     let perturbations = [
         (Vec3::new(1.37e-5, -2.11e-5, 1.73e-5), 1.0 + 1.9e-5),
         (Vec3::new(-2.91e-5, 1.63e-5, -1.49e-5), 1.0 - 2.3e-5),
+        (Vec3::new(1.0, -1.3, 0.7) * (1e-4 * diag), 1.0 + 1e-4),
+        (Vec3::new(-0.9, 0.6, -1.2) * (5e-4 * diag), 1.0 - 3e-4),
+        (Vec3::new(0.8, 1.1, -0.6) * (2e-3 * diag), 1.0 + 1e-3),
     ];
     let first_empty = res.faces.is_empty();
     // The perturbed retries can turn a correct empty result (A - A, A inside B) into a ~1e-5 sliver.
@@ -1607,7 +1613,11 @@ pub fn boolean_op(
     let mut best = res;
     let mut best_bad = bad0;
 
-    for (shift, sc) in perturbations {
+    for (i, (shift, sc)) in perturbations.into_iter().enumerate() {
+        // Large nudges turn a correct empty result (A - A) into a visible sliver; only use them to repair non-empty results.
+        if first_empty && i >= 2 {
+            break;
+        }
         let mut bp = b.clone();
         let c = bp.aabb().center();
         for v in &mut bp.verts {
